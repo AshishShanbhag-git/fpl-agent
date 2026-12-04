@@ -166,6 +166,9 @@ Squad data: public `entry/{team_id}/event/{gw}/picks/` + `entry/{team_id}/transf
   (squad, bank, FTs, hits taken, chip removed; validates ownership/position/money/chip; Free Hit = moves not
   applied, solver re-picks the FH squad). FPL hides pre-deadline moves publicly, so the user must report them.
   Golden set now 38 questions (moves_already_made, chip_already_active). Live test OK on the owner's team.
+- Qwen 38-question run 2026-12-04: tool_use 0.97, args 0.92, refusal 1.0, advice 1.0, judge grounded 1.0,
+  7.1 s avg. Both misses came from the eval reusing one FplTools across questions (the chip_already_active
+  Bench Boost leaked into later questions) → moves are now reset per question.
 - Known slip to watch: Qwen derived "1 free transfer next week" itself (should be +1 rollover = 2); a future
   scorer/tool field could cover next week's FTs.
 - Horizon fix: while a GW is being played gold.xpts still has rows for it → tools and plan_gameweek now use only
