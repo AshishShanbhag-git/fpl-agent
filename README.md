@@ -36,9 +36,12 @@ src/
   optimiser/inputs.py     # Shared: team state + availability-adjusted xPts -> solver inputs
   agent/fpl_data.py       # Agent data: small tables loaded once (warehouse or Spark), player name matching
   agent/tools.py          # Agent tools (squad, recommendation, what-if optimiser, player, rankings, fixtures, news)
-  agent/agent.py          # Tool-calling loop on a Databricks Foundation Model endpoint; grounding rules
+  agent/agent.py          # Tool-calling loop on a Databricks Foundation Model endpoint; grounding rules; MLflow tracing
+  agent/scorers.py        # Golden-set checks: tool use, grounding, invented injuries, LLM judge (unit tested)
+  agent/evaluate_agent.py # Notebook (job fpl-agent-eval): golden set x models -> MLflow + fpl.ml.agent_eval
   tips/tiplib.py          # Tip-article fetcher logic (pure Python, unit tested)
   tips/fetch_tips.py      # Notebook: discover + fetch tip articles from approved sources → private Volume
+eval/golden_set.yml       # 36 agent test questions with expected behaviour (not fixed answers)
 config/tip_sources.yml    # Approved tip sources (robots.txt + terms reviewed), with reasons for rejected ones
 scripts/check_robots.py   # robots.txt / AI-crawler-block checker for candidate sources
 tests/                    # Unit tests:  python -m unittest discover -s tests -v

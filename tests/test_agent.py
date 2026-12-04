@@ -8,8 +8,15 @@ try:
 except ImportError:
     pd = None
 
+try:                                   # no trace files from unit tests
+    import mlflow
+    mlflow.tracing.disable()
+except (ImportError, AttributeError):
+    pass
+
 ROOT = Path(__file__).resolve().parents[1] / "src"
 sys.path.insert(0, str(ROOT / "agent"))
+sys.path.insert(0, str(ROOT / "optimiser"))
 
 
 def fake_tables():
@@ -71,6 +78,15 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual([p["name"] for p in r["players"]], ["Gabriel", "Ødegaard", "Gabriel Jesus"])
         self.assertIn("news", r["players"][1])          # non-available players carry their news
 
+    def test_only_future_gameweeks(self):
+        import fpl_data
+        import tools
+        t = fake_tables()
+        t["gameweeks"]["gameweek"] = 13          # GW12 has started: its xPts rows must be ignored
+        tl = tools.FplTools(fpl_data.FplData(t))
+        self.assertEqual(tl.gws, [13])
+        self.assertEqual(list(tl.call("get_player", {"name": "Haaland"})["xpts"]), ["GW13"])
+
     def test_errors_are_returned(self):
         self.assertIn("error", self.tools.call("get_player", {"name": "Nobody"}))
         self.assertIn("error", self.tools.call("get_my_squad", {}))            # no team id
@@ -80,6 +96,57 @@ class ToolsTest(unittest.TestCase):
     def test_news(self):
         r = self.tools.call("get_news", {"player": "Ødegaard"})
         self.assertEqual(r["changes"][0]["status"], "d")
+
+
+def fake_fpl_api():
+    """Just enough of the FPL API for the team tools: squad = Haaland + Gabriel, 2 FTs, £1.0m in the bank."""
+    boot = {"elements": [{"id": i, "now_cost": c, "cost_change_start": 0, "element_type": t, "web_name": n,
+                          "team": tm, "status": "a", "chance_of_playing_next_round": None}
+                         for i, c, t, n, tm in [(1, 158, 4, "Haaland", 13), (2, 67, 3, "Ødegaard", 1),
+                                                (3, 81, 2, "Gabriel", 1), (4, 65, 4, "Gabriel Jesus", 1)]],
+            "events": [{"id": 12, "is_next": True}], "teams": []}
+    pages = {"bootstrap-static/": boot,
+             "entry/7/history/": {"current": [{"event": 10, "bank": 10, "event_transfers": 0},
+                                              {"event": 11, "bank": 10, "event_transfers": 0}], "chips": []},
+             "entry/7/transfers/": [],
+             "entry/7/event/11/picks/": {"picks": [{"element": 1}, {"element": 3}]}}
+    return lambda path: pages[path]
+
+
+@unittest.skipIf(pd is None, "pandas not installed")
+class TeamToolsTest(unittest.TestCase):
+    def setUp(self):
+        import fpl_data
+        import tools
+        self.saved = None
+        self.data = fpl_data.FplData(fake_tables(), recommendations=lambda team_id: self.saved)
+        self.tools = tools.FplTools(self.data, team_id=7, fpl_get=fake_fpl_api())
+
+    def test_moves_already_made(self):
+        r = self.tools.call("set_moves_already_made", {"transfers": [{"out": "Haaland", "in": "Gabriel Jesus"}],
+                                                       "chip": "bboost"})
+        self.assertTrue(r["recorded"], r)
+        self.assertEqual(r["free_transfers"], 1)
+        self.assertEqual(r["bank"], (10 + 158 - 65) / 10)
+        self.assertEqual(r["moves_already_made"]["transfers_already_made"], ["Haaland -> Gabriel Jesus"])
+        self.assertNotIn("Bench Boost", r["chips_left"])
+        self.assertIn("error", self.tools.call("set_moves_already_made",
+                                               {"transfers": [{"out": "Odegaard", "in": "Haaland"}]}))
+
+    def test_saved_plan_checked_against_live_team(self):
+        import inputs
+        boot, st = self.tools._need_team()
+        self.saved = {"gameweek": 12, "planned_at": "2026-11-27T00:00:00",
+                      "plan_json": __import__("json").dumps({"gameweeks": [], "inputs": inputs.plan_inputs(st)})}
+        self.assertIsNone(self.tools._why_stale(self.saved))
+        self.tools.call("set_moves_already_made", {"transfers": [{"out": "Haaland", "in": "Gabriel Jesus"}]})
+        self.assertIn("already made", self.tools._why_stale(self.saved))
+        self.tools.call("set_moves_already_made", {"transfers": []})
+        self.assertIsNone(self.tools._why_stale(self.saved))
+        self.tools._team[1]["bank"] = 50                                  # e.g. a transfer the plan didn't know
+        self.assertIn("bank", self.tools._why_stale(self.saved))
+        self.assertIn("GW11", self.tools._why_stale({**self.saved, "gameweek": 11}))
+        self.assertIn("no saved plan", self.tools._why_stale(None))
 
 
 @unittest.skipIf(pd is None, "pandas not installed")

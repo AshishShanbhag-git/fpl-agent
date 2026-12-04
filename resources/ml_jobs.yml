@@ -25,3 +25,30 @@ resources:
               bundle_root: ${workspace.file_path}
               experiment_id: ${resources.experiments.xpts_experiment.id}
           timeout_seconds: 5400
+
+    # Golden-set evaluation of the agent. team_id is passed at run time (not stored in the public repo):
+    #   databricks bundle run fpl_agent_eval --params team_id=<id>
+    #   add models=a;b;c to compare LLMs; only=q1;q2 to re-run a few questions (';' because the CLI splits on ',').
+    fpl_agent_eval:
+      name: fpl-agent-eval
+      max_concurrent_runs: 1
+      parameters:
+        - name: catalog
+          default: ${var.catalog}
+        - name: bundle_root
+          default: ${workspace.file_path}
+        - name: experiment_id
+          default: ${resources.experiments.agent_experiment.id}
+        - name: team_id
+          default: ""
+        - name: models
+          default: databricks-qwen35-122b-a10b
+        - name: judge_model
+          default: databricks-meta-llama-3-3-70b-instruct
+        - name: only
+          default: ""
+      tasks:
+        - task_key: evaluate_agent
+          notebook_task:
+            notebook_path: ../src/agent/evaluate_agent.py
+          timeout_seconds: 10800

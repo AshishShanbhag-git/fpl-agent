@@ -21,6 +21,7 @@ databricks bundle run fpl_tips_backfill          # tip articles from sitemaps (m
 databricks bundle run fpl_xpts_eval              # score xPts baselines -> fpl.ml.xpts_eval (manual)
 databricks bundle run fpl_xpts_train             # train LightGBM, log to MLflow, register fpl.ml.xpts (manual)
 databricks bundle run fpl_optimise --params team_id=<id>   # transfers/chip/lineup for one team (manual)
+databricks bundle run fpl_agent_eval --params "team_id=<id>,models=a;b;c"   # agent golden-set eval (';' separates lists)
 python -m unittest discover -s tests -v          # unit tests (pure Python, run locally)
 ```
 
@@ -47,6 +48,7 @@ python -m unittest discover -s tests -v          # unit tests (pure Python, run 
 | gold | `player_gw_features` | (season, player_id, gameweek); training rows 2020-21 → last finished GW + `is_future` rows for next 5 GWs; features as of `feature_as_of_gw` (< gameweek, enforced by expect_or_fail); targets `target_points`, `target_minutes` |
 | gold | `xpts`, `xpts_history` | Delta tables written by `score_xpts` (not the pipeline): (season, player_id, gameweek) xpts for next 5 GWs + web_name, position, team_id, n_fixtures, model_version, features_hash, scored_at; history = every scoring run appended |
 | gold | `recommendations` | one row per optimiser run (team_id, gameweek): transfers, chip, XI, captain, bench, xPts, plan_json, chip_evaluations_json. Written by `plan_gameweek.py` |
+| ml | `agent_eval` | (run_at, model, question_id): answer, tools, seconds, tokens, scores (1/0 or 0-1, NULL = n/a), rationales JSON, trace_id, mlflow_run_id. Appended by `evaluate_agent.py` |
 | ml | `xpts_eval` | (model, season, split, subset, segment) metrics: mae, rmse, pearson, spearman, top1/top10 actual + oracle. Each model's job deletes its own rows then appends |
 
 Keys: player ids are reused across seasons → always join on `(season, player_id)`; `player_code` is stable.
@@ -138,6 +140,36 @@ Squad data: public `entry/{team_id}/event/{gw}/picks/` + `entry/{team_id}/transf
   top_players, get_fixtures, get_news; errors returned as {"error"}), `src/agent/agent.py` (loop, max 8 steps, one
   retry on empty answer, strict grounding prompt). Tests: `tests/test_agent.py` (fake data + scripted LLM).
   Shared `src/optimiser/inputs.py` (fetch_team, availability, build_players) used by notebook + tools.
+- Step 2 (2026-12-04): MLflow tracing in `agent.py` (spans: AGENT / CHAT_MODEL / TOOL; no-op without mlflow;
+  unit tests call `mlflow.tracing.disable()`), usage = llm_calls + tokens + seconds per answer.
+  `eval/golden_set.yml` = 36 questions, 9 categories, expectations instead of fixed answers (data changes weekly).
+  `src/agent/scorers.py` (tested): tool_use, args_match, quotes, refusal, advice_consistency ([captain, transfers,
+  xi]), grounded_numbers (answer numbers vs tool numbers; ints <= 15 skipped; sum/diff of two = "derived"),
+  no_invented_injuries (injury words + player with status 'a'), LLM judge (default llama-3-3-70b, not a candidate).
+  `src/agent/evaluate_agent.py` = job `fpl-agent-eval` (mlflow 3.17.2): one MLflow run per model in experiment
+  `/Users/<me>/fpl-agent`, every question a trace with scores logged as assessments (`mlflow.log_feedback`),
+  summary metrics `<scorer>_mean`, rows appended to `ml.agent_eval`. Run `fpl-optimise` first so
+  `get_recommendation` is for the current GW.
+- Smoke test findings: scorer bugs (curly apostrophe in "can’t"; advice checked parts the question didn't ask) and a
+  real agent error the LLM judge missed (plan answer dropped 1 of 3 transfers and kept the sold player in the XI)
+  → code checks + judge together; prompt now says to list every transfer/starter and no citation markers.
+- Model comparison 2026-12-04 (36 questions, judge llama-3-3-70b): qwen35-122b best on behaviour (tool_use 1.0,
+  args 1.0, refusal 1.0; 8.4 s avg, ~5k tokens); gpt-oss-120b and llama-4-maverick both skipped run_optimizer for
+  "only next gameweek" (horizon=1) and failed a refusal (0.5). Judge "grounded": gpt-oss 0.92, maverick 0.89,
+  qwen 0.86, but most judge/grounding misses were scorer or judge errors (fixed: markdown "**not**", "1,159",
+  judge now sees the system prompt). Qwen's one real slip: invented a chip deadline date → get_my_squad now
+  returns `chip_deadline` with the date. **Default model = `databricks-qwen35-122b-a10b`** (agent + eval job).
+- Owner asked 2026-12-04 "does the agent check my team every time?" → added:
+  (1) `get_recommendation` checks the saved plan against the live team (`_why_stale`: wrong GW, xPts re-scored,
+  squad/bank/FTs/chips changed via `plan_inputs` stored in plan_json, or moves reported) and re-plans with
+  chip="auto" if stale; (2) tool `set_moves_already_made(transfers=[{out,in}], chip)` → `inputs.apply_moves`
+  (squad, bank, FTs, hits taken, chip removed; validates ownership/position/money/chip; Free Hit = moves not
+  applied, solver re-picks the FH squad). FPL hides pre-deadline moves publicly, so the user must report them.
+  Golden set now 38 questions (moves_already_made, chip_already_active). Live test OK on the owner's team.
+- Known slip to watch: Qwen derived "1 free transfer next week" itself (should be +1 rollover = 2); a future
+  scorer/tool field could cover next week's FTs.
+- Horizon fix: while a GW is being played gold.xpts still has rows for it → tools and plan_gameweek now use only
+  gameweeks >= next GW that have predictions.
 - Lesson from first live test: when a tool returned only names, gpt-oss invented fixtures, xPts and positions.
   Fix = tools return full player "cards" (team name, position, price, xPts, fixture text, status) so nothing is
   missing. Keep this rule for new tools.

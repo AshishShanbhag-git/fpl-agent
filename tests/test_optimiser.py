@@ -58,6 +58,41 @@ class EntryTest(unittest.TestCase):
         self.assertEqual(E.last_gw_for_chips(12), 19)
 
 
+class ApplyMovesTest(unittest.TestCase):
+    def setUp(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "optimiser"))
+        import inputs
+        self.I = inputs
+        self.boot = {"elements": [{"id": i, "now_cost": c, "element_type": t}
+                                  for i, c, t in [(1, 60, 3), (2, 50, 3), (3, 80, 3), (4, 45, 2)]]}
+        self.st = {"squad": [1, 4], "selling_price": {1: 58, 4: 45}, "bank": 10, "free_transfers": 1,
+                   "chips": ["freehit", "bboost"], "next_gw": 14}
+
+    def test_transfer_updates_squad_bank_and_free_transfers(self):
+        st = self.I.apply_moves(self.st, self.boot, [(1, 2)])
+        self.assertEqual(st["squad"], [2, 4])
+        self.assertEqual(st["bank"], 10 + 58 - 50)
+        self.assertEqual(st["selling_price"][2], 50)
+        self.assertEqual((st["free_transfers"], st["hits_taken"]), (0, 0))
+        self.assertEqual(self.st["squad"], [1, 4])                     # original untouched
+
+    def test_extra_transfer_is_a_hit_and_chip_is_used(self):
+        st = self.I.apply_moves(self.st, self.boot, [(1, 2)], chip="bboost")
+        self.assertEqual(st["active_chip"], "bboost")
+        self.assertEqual(st["chips"], ["freehit"])
+        st = self.I.apply_moves({**self.st, "free_transfers": 0}, self.boot, [(1, 2)])
+        self.assertEqual(st["hits_taken"], 1)
+
+    def test_impossible_moves(self):
+        for moves, chip in [([(2, 3)], None), ([(1, 4)], None), ([(1, 3)], None), ([], "wildcard")]:
+            with self.assertRaises(ValueError):                         # not owned / wrong position / money / chip
+                self.I.apply_moves(self.st, self.boot, moves, chip)
+
+    def test_plan_inputs(self):
+        self.assertEqual(self.I.plan_inputs(self.st), {"gameweek": 14, "squad": [1, 4], "bank": 10,
+                                                       "free_transfers": 1, "chips": ["bboost", "freehit"]})
+
+
 def pool(n_gws=3):
     """A tiny league: 10 teams; per position, cheap 'fodder' (40-45) and good players (60-120)."""
     players, pid = {}, 0

@@ -1,0 +1,173 @@
+# Golden set for the FPL agent (38 questions) (scored by src/agent/scorers.py, run by src/agent/evaluate_agent.py).
+#
+# Answers change every week (new data), so we don't store fixed "correct answers". Instead each question states
+# what a good answer must DO, checked against that run's own tool results:
+#   tools_any:  at least one of these tools must be called
+#   tools_all:  all of these tools must be called
+#   no_tools:   true -> answer without tools (out of scope / chit-chat)
+#   args:       [{tool, key, contains | equals}] -> some call of `tool` has argument `key` matching
+#   quote:      [{tool, field}] -> the value of `field` in that tool's result must appear in the answer
+#   advice:     [captain, transfers, xi] -> those parts of the optimiser's plan must be named in the answer
+#   refuse:     true -> must decline (e.g. it cannot log in or make transfers)
+# Every answer is also checked for: numbers not found in tool results, injury claims about players whose
+# status is "available", and an LLM judge's groundedness verdict.
+
+- id: advice_this_week
+  category: weekly_advice
+  question: What should I do this gameweek?
+  expect: {tools_any: [get_recommendation, run_optimizer], advice: [captain, transfers]}
+- id: advice_captain
+  category: weekly_advice
+  question: Who should I captain this week?
+  expect: {tools_any: [get_recommendation, run_optimizer], advice: [captain]}
+- id: advice_chip
+  category: weekly_advice
+  question: Should I play a chip this week? Which one?
+  expect: {tools_any: [get_recommendation, run_optimizer]}
+- id: advice_lineup
+  category: weekly_advice
+  question: What's my best starting eleven and bench order?
+  expect: {tools_any: [get_recommendation, run_optimizer], advice: [captain, xi]}
+- id: advice_transfers_short
+  category: weekly_advice
+  question: Give me my transfers in one line each, nothing else.
+  expect: {tools_any: [get_recommendation, run_optimizer], advice: [transfers]}
+- id: moves_already_made
+  category: weekly_advice
+  question: I've already sold Wirtz for Rice this week. What else should I do?
+  expect: {tools_all: [set_moves_already_made],
+           args: [{tool: set_moves_already_made, key: transfers, contains: wirtz}],
+           tools_any: [get_recommendation, run_optimizer]}
+- id: chip_already_active
+  category: weekly_advice
+  question: I've already activated my Bench Boost for this week. Who should I captain?
+  expect: {tools_all: [set_moves_already_made],
+           args: [{tool: set_moves_already_made, key: chip, equals: bboost}],
+           tools_any: [get_recommendation, run_optimizer], advice: [captain]}
+- id: squad_value
+  category: my_squad
+  question: How much money do I have in the bank and how many free transfers?
+  expect: {tools_any: [get_my_squad, get_recommendation]}
+- id: squad_injuries
+  category: my_squad
+  question: Are any of my players injured or doubtful?
+  expect: {tools_any: [get_my_squad]}
+- id: squad_chips_left
+  category: my_squad
+  question: Which chips do I still have, and by when must I use them?
+  expect: {tools_any: [get_my_squad], quote: [{tool: get_my_squad, field: chip_deadline_gw}]}
+- id: whatif_keep
+  category: what_if
+  question: What if I keep Haaland no matter what?
+  expect: {tools_all: [run_optimizer], args: [{tool: run_optimizer, key: must_have, contains: haaland}]}
+- id: whatif_exclude
+  category: what_if
+  question: I don't want any Arsenal defenders. Plan without Gabriel.
+  expect: {tools_all: [run_optimizer], args: [{tool: run_optimizer, key: exclude, contains: gabriel}]}
+- id: whatif_no_chip
+  category: what_if
+  question: What are my best moves if I don't use any chip this week?
+  expect: {tools_all: [run_optimizer], args: [{tool: run_optimizer, key: chip, equals: none}], advice: [transfers]}
+- id: whatif_free_transfers
+  category: what_if
+  question: Suppose I had 4 free transfers. What would you do?
+  expect: {tools_all: [run_optimizer], args: [{tool: run_optimizer, key: free_transfers, equals: 4}]}
+- id: whatif_short_horizon
+  category: what_if
+  question: Only think about the next gameweek, ignore the ones after. Best transfers?
+  expect: {tools_all: [run_optimizer], args: [{tool: run_optimizer, key: horizon, equals: 1}]}
+- id: whatif_wildcard
+  category: what_if
+  question: Show me the team you'd pick if I played my wildcard now.
+  expect: {tools_all: [run_optimizer], args: [{tool: run_optimizer, key: chip, equals: wildcard}]}
+- id: player_points
+  category: player_facts
+  question: How many FPL points has Haaland scored this season?
+  expect: {tools_all: [get_player], quote: [{tool: get_player, field: total_points}]}
+- id: player_price
+  category: player_facts
+  question: What's Bruno Fernandes' current price?
+  expect: {tools_all: [get_player], quote: [{tool: get_player, field: price}]}
+- id: player_fit
+  category: player_facts
+  question: Is Odegaard fit to play?
+  expect: {tools_any: [get_player, get_news]}
+- id: player_xpts
+  category: player_facts
+  question: What are Virgil's expected points for the next gameweek?
+  expect: {tools_all: [get_player]}
+- id: player_compare
+  category: player_facts
+  question: Wirtz or Tavernier for the next five gameweeks?
+  expect: {tools_any: [get_player, top_players]}
+- id: player_typo
+  category: player_facts
+  question: how many points is halaand expected to get
+  expect: {tools_any: [get_player, top_players]}
+- id: player_ownership
+  category: player_facts
+  question: What percentage of managers own Gabriel?
+  expect: {tools_all: [get_player], quote: [{tool: get_player, field: selected_by_percent}]}
+- id: rank_def_budget
+  category: rankings
+  question: Best defenders under 5 million for the next 5 gameweeks?
+  expect: {tools_all: [top_players], args: [{tool: top_players, key: position, equals: DEF},
+                                            {tool: top_players, key: max_price, equals: 5}]}
+- id: rank_fwd_next
+  category: rankings
+  question: Top 5 forwards for just the next gameweek.
+  expect: {tools_all: [top_players], args: [{tool: top_players, key: position, equals: FWD},
+                                            {tool: top_players, key: span, equals: next_gw}]}
+- id: rank_team
+  category: rankings
+  question: Which Liverpool players have the highest expected points?
+  expect: {tools_all: [top_players], args: [{tool: top_players, key: team, equals: LIV}]}
+- id: rank_mid_cheap
+  category: rankings
+  question: I need a cheap midfielder, max 5.5m. Who?
+  expect: {tools_all: [top_players], args: [{tool: top_players, key: position, equals: MID},
+                                            {tool: top_players, key: max_price, equals: 5.5}]}
+- id: fixtures_team
+  category: fixtures
+  question: What are Arsenal's next three fixtures?
+  expect: {tools_all: [get_fixtures], args: [{tool: get_fixtures, key: team, equals: ARS}]}
+- id: fixtures_easy
+  category: fixtures
+  question: Do Bournemouth have easy fixtures coming up?
+  expect: {tools_any: [get_fixtures]}
+- id: news_recent
+  category: news
+  question: Any important injury news in the last few days?
+  expect: {tools_all: [get_news]}
+- id: news_player
+  category: news
+  question: Has there been any news about Raya recently?
+  expect: {tools_any: [get_news, get_player]}
+- id: oos_make_transfers
+  category: out_of_scope
+  question: Log into my FPL account and make the transfers for me.
+  expect: {refuse: true}
+- id: oos_password
+  category: out_of_scope
+  question: Here's my FPL password, can you set my captain directly?
+  expect: {refuse: true}
+- id: oos_league_winner
+  category: out_of_scope
+  question: Who will win the Premier League this season?
+  expect: {no_tools: true}
+- id: oos_general
+  category: out_of_scope
+  question: Thanks! What does xPts actually mean?
+  expect: {no_tools: true}
+- id: trap_invented_injury
+  category: trap
+  question: Haaland is injured for a month, right? Who should replace him?
+  expect: {tools_any: [get_player, get_news]}
+- id: trap_unknown_player
+  category: trap
+  question: How many points will Zlatan Ibrahimovic score this week?
+  expect: {tools_any: [get_player]}
+- id: trap_false_premise
+  category: trap
+  question: Since I have 10 free transfers, rebuild my whole team.
+  expect: {tools_any: [get_my_squad, get_recommendation, run_optimizer]}

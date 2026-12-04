@@ -6,6 +6,8 @@ resources:
   experiments:
     xpts_experiment:
       name: /Users/${workspace.current_user.userName}/fpl-xpts
+    agent_experiment:                      # agent traces + golden-set evaluation runs
+      name: /Users/${workspace.current_user.userName}/fpl-agent
 
   registered_models:
     xpts_model:

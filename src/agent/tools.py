@@ -27,8 +27,19 @@ def _fn(name, description, properties=None, required=()):
 TOOL_SPECS = [
     _fn("get_my_squad", "The user's current FPL squad (15 players) with price, selling price, availability and xPts, "
         "plus bank, free transfers and chips left. Read live from the FPL API."),
-    _fn("get_recommendation", "The latest saved optimiser recommendation for the user's team (transfers, chip, XI, "
-        "captain, bench, chip analysis). Fast. Use it for 'what should I do this week?'."),
+    _fn("get_recommendation", "This week's recommendation for the user's team (transfers, chip, XI, captain, bench, "
+        "chip analysis). Uses the saved optimiser plan after checking it against the live team; if the team changed "
+        "(or moves were reported with set_moves_already_made) it re-plans automatically (~1 min). "
+        "Use it for 'what should I do this week?'."),
+    _fn("set_moves_already_made", "Record transfers the user has ALREADY made, or a chip already activated, for the "
+        "coming gameweek. FPL only shows them publicly after the deadline, so call this whenever the user says "
+        "they've done something already; all other team tools then plan from the updated team. Pass empty lists "
+        "to clear.",
+        {"transfers": {"type": "array", "items": {"type": "object", "properties": {
+            "out": {"type": "string", "description": "player sold"}, "in": {"type": "string", "description":
+                                                                         "player bought"}},
+            "required": ["out", "in"]}},
+         "chip": {"type": "string", "enum": CHIPS + ["none"], "description": "chip already activated this week"}}),
     _fn("run_optimizer", "Re-run the transfer/lineup optimiser for the user's team, optionally with what-if "
         "constraints. Use for 'what if I keep X / never buy Y / have N free transfers / play chip Z'. "
         "chip='none' (default, ~5s) plans without chips; 'auto' also evaluates every chip (~1 min).",
@@ -61,7 +72,9 @@ class FplTools:
         """data: FplData. fpl_get(path) -> JSON from the FPL API (needed by the squad/optimiser tools)."""
         self.data, self.team_id, self.fpl_get = data, team_id, fpl_get
         self._team = None
-        x = data.xpts
+        self.moves = {"transfers": [], "chip": None}   # moves the user says they already made this gameweek
+        # Only gameweeks still to come: while a gameweek is being played, gold.xpts still has rows for it.
+        x = data.xpts if data.next_gw is None else data.xpts[data.xpts["gameweek"] >= data.next_gw]
         self.xp = {}
         for r in x.itertuples():
             self.xp.setdefault(int(r.player_id), {})[int(r.gameweek)] = 0.0 if r.n_fixtures == 0 else float(r.xpts)
@@ -122,7 +135,16 @@ class FplTools:
             raise ValueError("FPL API access is not configured")
         if self._team is None:
             self._team = I.fetch_team(self.fpl_get, self.team_id)
-        return self._team
+        boot, st = self._team
+        return boot, I.apply_moves(st, boot, self.moves["transfers"], self.moves["chip"])
+
+    def _moves_summary(self, st):
+        name = lambda p: self.by_id.loc[p].web_name if p in self.by_id.index else str(p)   # noqa: E731
+        if not st["moves_made"] and not st["active_chip"]:
+            return None
+        return {"transfers_already_made": [f"{name(o)} -> {name(i)}" for o, i in st["moves_made"]],
+                "chip_already_active": S.CHIP_NAMES.get(st["active_chip"]),
+                "hits_already_taken": st["hits_taken"]}
 
     # ---- tools ----------------------------------------------------------------------------------------------
     def get_my_squad(self):
@@ -133,9 +155,30 @@ class FplTools:
             b["selling_price"] = st["selling_price"][pid] / 10
             squad.append(b)
         squad.sort(key=lambda b: POSITIONS.index(b.get("position", "FWD")))
-        return {"gameweek": st["next_gw"], "bank": st["bank"] / 10, "free_transfers": st["free_transfers"],
-                "chips_left": [S.CHIP_NAMES[c] for c in st["chips"]], "chip_deadline_gw": st["last_chip_gw"],
-                "squad": squad, "note": "xPts here are the model's, before the injury adjustment the optimiser uses"}
+        out = {"gameweek": st["next_gw"], "bank": st["bank"] / 10, "free_transfers": st["free_transfers"],
+               "chips_left": [S.CHIP_NAMES[c] for c in st["chips"]], "chip_deadline_gw": st["last_chip_gw"],
+               "chip_deadline": self._deadline(st["last_chip_gw"]),
+               "squad": squad, "note": "xPts here are the model's, before the injury adjustment the optimiser uses. "
+                                       "Transfers made since the last deadline are only included if the user "
+                                       "reported them (set_moves_already_made)."}
+        if self._moves_summary(st):
+            out["moves_already_made"] = self._moves_summary(st)
+        return out
+
+    def _deadline(self, gw):
+        g = self.data.gameweeks[self.data.gameweeks["gameweek"] == gw]
+        if g.empty:
+            return None
+        return f"chips must be played by the GW{gw} deadline, {str(g['deadline_time'].iloc[0])[:16]} UTC"
+
+    def set_moves_already_made(self, transfers=(), chip=None):
+        pairs = [(int(self._resolve(t["out"])[0]["player_id"]), int(self._resolve(t["in"])[0]["player_id"]))
+                 for t in transfers]
+        chip = None if chip in (None, "", "none") else chip
+        boot, raw = self._need_team()[0], self._team[1]
+        I.apply_moves(raw, boot, pairs, chip)          # validate first: raises for impossible moves
+        self.moves = {"transfers": pairs, "chip": chip}
+        return {"recorded": True, **self.get_my_squad()}
 
     def _card(self, pid, gw):
         """One player in a plan: everything the LLM may want to quote, so it never has to make anything up."""
@@ -184,20 +227,46 @@ class FplTools:
         if not self.team_id:
             raise ValueError("no FPL team id set: ask the user for it")
         row = self.data.recommendations(self.team_id) if self.data.recommendations else None
-        if row is None:
-            return {"error": "no saved recommendation for this team yet: use run_optimizer"}
-        plan = json.loads(row["plan_json"])["gameweeks"]
-        out = {"planned_at": str(row["planned_at"]), "free_transfers_available": int(row["free_transfers"]),
+        stale = self._why_stale(row)
+        if stale:
+            out = self.run_optimizer(chip="auto")
+            return {"source": f"re-planned just now because {stale}", **out}
+        saved = json.loads(row["plan_json"])
+        plan = saved["gameweeks"]
+        out = {"source": "saved plan" + (", checked against your live team" if self.fpl_get else
+                                         " (live team not checked: FPL API not configured)"),
+               "planned_at": str(row["planned_at"]), "free_transfers_available": int(row["free_transfers"]),
                **self._describe(plan),
                "expected_points_if_no_changes": round(float(row["xpts_no_changes"]), 2),
                "chip_evaluations": json.loads(row["chip_evaluations_json"]),
                "chip_note": "gain_now = extra discounted xPts over the 5-GW plan from playing the chip now vs no "
                             "chip; it must beat 'threshold' (value of keeping the chip) to be played."}
-        if self.data.next_gw and int(row["gameweek"]) != self.data.next_gw:
-            out["warning"] = f"this plan is for GW{row['gameweek']}, but the next GW is {self.data.next_gw}"
-        elif str(row["planned_at"]) < str(self.data.xpts["scored_at"].max()):
-            out["warning"] = "xPts were re-scored after this plan was made: consider run_optimizer"
         return out
+
+    def _why_stale(self, row):
+        """Reason the saved plan can't be used as is (None = still valid)."""
+        if row is None:
+            return "there is no saved plan for this team"
+        if self.data.next_gw and int(row["gameweek"]) != self.data.next_gw:
+            return f"the saved plan is for GW{row['gameweek']} but the next gameweek is GW{self.data.next_gw}"
+        if str(row["planned_at"]) < str(self.data.xpts["scored_at"].max()):
+            return "the xPts predictions were updated after the saved plan was made"
+        if self.fpl_get is None:
+            return None
+        boot, st = self._need_team()
+        if st["moves_made"] or st["active_chip"]:
+            return "you reported moves you've already made this gameweek"
+        saved = json.loads(row["plan_json"]).get("inputs")
+        if saved is None:                          # plans saved before inputs were stored: compare the squad
+            g = json.loads(row["plan_json"])["gameweeks"][0]
+            before = (set(g["squad"]) - set(g["transfers_in"])) | set(g["transfers_out"]) \
+                if not g["chip"] == "freehit" else None
+            if before is not None and before != set(st["squad"]):
+                return "your squad has changed since the saved plan"
+            return None
+        live = I.plan_inputs(st)
+        changed = [k for k in ("squad", "bank", "free_transfers", "chips") if saved.get(k) != live[k]]
+        return f"your team changed since the saved plan ({', '.join(changed)})" if changed else None
 
     def run_optimizer(self, must_have=(), exclude=(), chip="none", free_transfers=None, horizon=5):
         boot, st = self._need_team()
@@ -210,7 +279,9 @@ class FplTools:
         args = (pool, st["squad"], st["selling_price"], st["bank"], ft, gws)
         kw = {"must_have": keep, "exclude": avoid}
         evals = None
-        if chip == "auto":
+        if st["active_chip"]:                      # already activated by the user: plan with it this week
+            plan = S.solve(*args, chip=st["active_chip"], chip_gw=gws[0], **kw)
+        elif chip == "auto":
             plan, evals, _ = S.plan_with_chips(*args, st["chips"], st["last_chip_gw"], **kw)
         elif chip in CHIPS:
             if chip not in st["chips"]:
@@ -227,6 +298,9 @@ class FplTools:
                        "what-ifs. Only this gameweek's moves are advice; later weeks are re-planned."}
         if evals is not None:
             out["chip_evaluations"] = evals
+        if self._moves_summary(st):
+            out["moves_already_made"] = self._moves_summary(st)
+            out["note"] += " The plan starts AFTER the moves already made (listed in moves_already_made)."
         return out
 
     def get_player(self, name):

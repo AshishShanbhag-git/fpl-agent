@@ -30,6 +30,53 @@ def fetch_team(get, team_id):
     return boot, state
 
 
+def apply_moves(state, boot, transfers=(), chip=None):
+    """Apply moves the manager already made for the coming gameweek.
+
+    FPL's public API only shows a team's picks after each deadline, so transfers made (or a chip activated) since
+    the last deadline are invisible to us. The manager tells the agent instead; we update a copy of the state.
+    transfers: [(out_id, in_id)]. chip: "wildcard" | "freehit" | "bboost" | "3xc" activated for this gameweek.
+    Returns a new state with "active_chip", "moves_made", "hits_taken"; raises ValueError for impossible moves.
+    """
+    cost = {e["id"]: e["now_cost"] for e in boot["elements"]}
+    ptype = {e["id"]: e["element_type"] for e in boot["elements"]}
+    st = {**state, "squad": list(state["squad"]), "selling_price": dict(state["selling_price"]),
+          "chips": list(state["chips"]), "active_chip": None, "moves_made": [], "hits_taken": 0}
+    if chip:
+        if chip not in st["chips"]:
+            raise ValueError(f"chip {chip} is not available (chips left: {st['chips']})")
+        st["chips"].remove(chip)
+        st["active_chip"] = chip
+    if chip == "freehit":
+        # Free Hit squads revert after the week; the solver re-picks the whole one-week squad anyway.
+        st["moves_made"] = list(transfers)
+        return st
+    for out, inn in transfers:
+        if out not in st["squad"]:
+            raise ValueError(f"player {out} is not in the squad")
+        if inn in st["squad"]:
+            raise ValueError(f"player {inn} is already in the squad")
+        if ptype[out] != ptype[inn]:
+            raise ValueError("a transfer must swap two players of the same position")
+        st["bank"] += st["selling_price"].pop(out) - cost[inn]
+        st["squad"][st["squad"].index(out)] = inn
+        st["selling_price"][inn] = cost[inn]
+        st["moves_made"].append((out, inn))
+    if st["bank"] < 0:
+        raise ValueError(f"those transfers leave the bank at £{st['bank'] / 10:.1f}m")
+    if chip != "wildcard":
+        n = len(st["moves_made"])
+        st["hits_taken"] = max(0, n - st["free_transfers"])
+        st["free_transfers"] = max(0, st["free_transfers"] - n)
+    return st
+
+
+def plan_inputs(state):
+    """What a plan depends on (stored with each saved plan, so the agent can tell if the team changed since)."""
+    return {"gameweek": state["next_gw"], "squad": sorted(state["squad"]), "bank": state["bank"],
+            "free_transfers": state["free_transfers"], "chips": sorted(state["chips"])}
+
+
 def availability(element, i):
     """Multiplier for xPts i gameweeks ahead (0 = next GW): FPL's chance of playing, recovering over two weeks."""
     cop = element["chance_of_playing_next_round"]

@@ -24,3 +24,7 @@ data/
 .idea/
 .DS_Store
 Thumbs.db
+
+# --- Local MLflow stores (tests / local runs) ---
+mlflow.db
+mlruns/

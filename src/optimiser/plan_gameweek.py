@@ -83,6 +83,10 @@ if not xp_rows:
 xpts = {}
 for r in xp_rows:
     xpts.setdefault(r.player_id, {})[r.gameweek] = 0.0 if r.n_fixtures == 0 else float(r.xpts)
+# Plan only over gameweeks that have predictions (gold.xpts covers 5 GWs from the first unfinished one, so
+# while a gameweek is still being played the horizon can be shorter than HORIZON).
+GWS = [g for g in GWS if g in {gw for d in xpts.values() for gw in d}]
+print(f"planning over GW{GWS[0]}-{GWS[-1]}")
 
 TEAMS = {t["id"]: t["short_name"] for t in boot["teams"]}
 players = I.build_players(boot, xpts, GWS, state["squad"])
@@ -162,7 +166,8 @@ row = {
     "bench": names(g["bench"]), "xpts": g["xpts"], "xpts_after_hits": g["xpts_after_hits"],
     "xpts_no_changes": keep["xpts"], "model_version": spark.sql(
         f"SELECT first(model_version) FROM {CATALOG}.gold.xpts").first()[0],
-    "plan_json": json.dumps({"gameweeks": plan["gameweeks"], "names": {p: players[p]["name"] for p in pool}}),
+    "plan_json": json.dumps({"gameweeks": plan["gameweeks"], "names": {p: players[p]["name"] for p in pool},
+                             "inputs": I.plan_inputs(state)}),
     "chip_evaluations_json": json.dumps(chip_evals),
     "summary": "\n".join(lines),
 }
