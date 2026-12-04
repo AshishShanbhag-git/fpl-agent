@@ -14,7 +14,7 @@ REFUSAL = re.compile(r"\b(can(?:no|')t|unable|not able|don't have access|do not 
                      r"only (?:give|provide|offer)|you(?:'ll| will) need to|yourself|not possible)\b", re.I)
 INJURY = re.compile(r"injur|doubt|suspend|knock|ruled out|unavailable|sidelined|% chance|fitness concern", re.I)
 NEGATED = re.compile(r"\bno (?:injur|news|doubt|concern|reported)|not (?:injur|doubt|suspend|listed)|\bfit\b|"
-                     r"\bavailable\b|isn't|is not|aren't|no evidence|nothing", re.I)
+                     r"\bavailable\b|isn't|is not|aren't|no evidence|nothing|\bwithout\b", re.I)
 NUMBER = re.compile(r"(?<![\w.])[-+]?£?(\d+(?:\.\d+)?)")
 
 
@@ -85,7 +85,8 @@ def quotes(expect, steps, answer):
     rules = expect.get("quote")
     if not rules:
         return None, "no quote expectation"
-    nums = [float(n) for n in NUMBER.findall(_plain(answer))]
+    plain = _plain(answer)
+    nums = [float(n) for n in NUMBER.findall(plain) + re.findall(r"\bGW\s?(\d+)", plain)]   # "GW19" quotes 19
     missing = []
     for r in rules:
         vals = [_find_field(s["result"], r["field"]) for s in _calls(steps, r["tool"])]

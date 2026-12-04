@@ -117,6 +117,7 @@ for model in MODELS:
         mlflow.log_params({"model": model, "judge": JUDGE, "questions": len(golden), "next_gw": data.next_gw,
                            "xpts_model_version": str(data.xpts["model_version"].iloc[0])})
         for item in golden:
+            tools.moves = {"transfers": [], "chip": None}   # each question starts fresh (no moves from earlier ones)
             try:
                 out = bot.run([{"role": "user", "content": item["question"]}])
                 trace_id = mlflow.get_last_active_trace_id()

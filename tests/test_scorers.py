@@ -68,6 +68,7 @@ class ScorerTest(unittest.TestCase):
         self.assertFalse(S.injury_claims("Haaland is injured, sell him.", statuses)[0])
         self.assertTrue(S.injury_claims("Haaland is not injured: he's available.", statuses)[0])
         self.assertTrue(S.injury_claims("Haaland is **not** injured.", statuses)[0])
+        self.assertTrue(S.injury_claims("Haaland offers returns without the injury doubt.", statuses)[0])
 
     def test_judge_parsing(self):
         chat = lambda m: 'Sure: {"grounded": false, "unsupported_claims": ["9.7 xPts"], "helpfulness": 3}'  # noqa
