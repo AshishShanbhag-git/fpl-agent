@@ -179,6 +179,18 @@ class SolverTest(unittest.TestCase):
         bb = S.solve(self.players, self.squad, self.sell, 0, 1, [1], chip="bboost", chip_gw=1)
         bench = sum(self.players[p]["xpts"][1] for p in base["gameweeks"][0]["bench"])
         self.assertAlmostEqual(bb["objective"] - base["objective"], 0.9 * bench, places=4)
+        xi_pts = lambda r: sum(self.players[p]["xpts"][1] for p in r["gameweeks"][0]["starters"])   # noqa: E731
+        self.assertAlmostEqual(xi_pts(bb), xi_pts(base), places=6)          # Bench Boost still shows the best XI
+        self.check_valid(bb["gameweeks"][0])
+
+    def test_best_xi_respects_formation(self):
+        squad = cheapest_squad(self.players)
+        xi = S.best_xi(squad, self.players, lambda p: self.players[p]["price"])
+        pos = [self.players[p]["position"] for p in xi]
+        self.assertEqual(len(xi), 11)
+        self.assertEqual(pos.count("GKP"), 1)
+        self.assertGreaterEqual(pos.count("DEF"), 3)
+        self.assertGreaterEqual(pos.count("FWD"), 1)
 
     def test_plan_with_chips_thresholds(self):
         _, evals, _ = S.plan_with_chips(self.players, self.squad, self.sell, 0, 1, [1, 2], ["3xc"], last_chip_gw=19,

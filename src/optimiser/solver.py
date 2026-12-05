@@ -18,6 +18,27 @@ MIN_START = {"GKP": 1, "DEF": 3, "MID": 2, "FWD": 1}
 MAX_START = {"GKP": 1, "DEF": 5, "MID": 5, "FWD": 3}
 MAX_PER_TEAM = 3
 
+
+def best_xi(squad, players, value):
+    """The 11 of a 15-man squad with the most value(p), within the formation limits.
+
+    Greedy is optimal here: take each position's minimum (best first), then the best remaining players while
+    respecting each position's maximum.
+    """
+    ranked = sorted(squad, key=lambda p: -value(p))
+    xi = []
+    for pos, n in MIN_START.items():
+        xi += [p for p in ranked if players[p]["position"] == pos][:n]
+    count = {pos: n for pos, n in MIN_START.items()}
+    for p in ranked:
+        pos = players[p]["position"]
+        if len(xi) == 11:
+            break
+        if p not in xi and count[pos] < MAX_START[pos]:
+            xi.append(p)
+            count[pos] += 1
+    return xi
+
 # A chip is played now only if it adds at least this many (discounted) xPts over the horizon, because using it
 # now means not having it for a better week later in the same half-season. Roughly: what the chip is worth in an
 # ordinary gameweek, so "worth it" means "better than average". plan_with_chips lowers it as the expiry nears.
@@ -145,6 +166,11 @@ def solve(players, squad, selling_price, bank, free_transfers, gws, chip=None, c
                        [p for p in P if on(x[p][t])]
         starters = [p for p in lineup_squad if on(st[p][t])]
         captain = next(p for p in starters if on(cap[p][t]))
+        if chip == "bboost" and t == chip_gw:
+            # All 15 score, so the solver is indifferent about who "starts". Pick the XI by xPts anyway: it is what
+            # the user sees, and it is the right XI if they decide not to play the chip. Points are unchanged.
+            starters = best_xi(lineup_squad, players, lambda p: xp[p, t])
+            captain = max(starters, key=lambda p: xp[p, t])
         vice = max((p for p in starters if p != captain), key=lambda p: xp[p, t])
         bench = [p for p in lineup_squad if p not in starters]
         bench_gk = [p for p in bench if players[p]["position"] == "GKP"]

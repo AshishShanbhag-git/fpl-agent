@@ -120,6 +120,8 @@ Squad data: public `entry/{team_id}/event/{gw}/picks/` + `entry/{team_id}/transf
 - Solver: squad/start/captain/buy/sell binaries per GW, bank, `free` (FTs used) + `hits` + `ft` integers;
   objective = Σ decay^i·(XI xPts + captain + 0.1·bench − 4·hits) + 1.5·FTs left at the end. Decay 0.9.
   Pool pruned to owned + top/cheapest per position (~140 players): 21 solves (base + 4 chips × 5 GWs) ≈ 40 s.
+- Bench Boost week: all 15 score so the ILP is indifferent about starters → `best_xi()` re-picks the XI by
+  xPts after solving (points unchanged; right XI if the user skips the chip).
 - Chips: re-solve with each chip in each horizon GW; play now if gain ≥ KEEP_VALUE (WC 12, FH 8, BB 10, TC 6)
   × (1 − chips_left / weeks_left_in_half) and no later horizon GW is better. One chip max.
 - Availability: xPts × chance_of_playing (or status d=0.5, i/s=0) for GW1, half-way back in GW2, full from GW3;
