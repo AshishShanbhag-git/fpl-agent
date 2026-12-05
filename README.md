@@ -39,9 +39,10 @@ src/
   agent/agent.py          # Tool-calling loop on a Databricks Foundation Model endpoint; grounding rules; MLflow tracing
   agent/scorers.py        # Golden-set checks: tool use, grounding, invented injuries, LLM judge (unit tested)
   agent/evaluate_agent.py # Notebook (job fpl-agent-eval): golden set x models -> MLflow + fpl.ml.agent_eval
+  app/app.py              # Streamlit Databricks App: this week's plan + chat with the agent (src/app.yaml)
   tips/tiplib.py          # Tip-article fetcher logic (pure Python, unit tested)
   tips/fetch_tips.py      # Notebook: discover + fetch tip articles from approved sources → private Volume
-eval/golden_set.yml       # 36 agent test questions with expected behaviour (not fixed answers)
+eval/golden_set.yml       # 38 agent test questions with expected behaviour (not fixed answers)
 config/tip_sources.yml    # Approved tip sources (robots.txt + terms reviewed), with reasons for rejected ones
 scripts/check_robots.py   # robots.txt / AI-crawler-block checker for candidate sources
 tests/                    # Unit tests:  python -m unittest discover -s tests -v

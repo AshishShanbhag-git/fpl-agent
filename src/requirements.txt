@@ -1,0 +1,7 @@
+# Python packages for the Databricks App (src/app/app.py). Installed when the app is deployed.
+# The jobs and notebooks don't use this file: they install their own pinned packages with %pip.
+streamlit==1.41.1
+databricks-sdk==0.67.0
+pulp==2.9.0
+pandas
+requests

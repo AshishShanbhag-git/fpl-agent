@@ -28,3 +28,6 @@ Thumbs.db
 # --- Local MLflow stores (tests / local runs) ---
 mlflow.db
 mlruns/
+
+# --- Local Claude preview config (machine-specific paths) ---
+.claude/launch.json

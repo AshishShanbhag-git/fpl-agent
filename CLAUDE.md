@@ -22,6 +22,7 @@ databricks bundle run fpl_xpts_eval              # score xPts baselines -> fpl.m
 databricks bundle run fpl_xpts_train             # train LightGBM, log to MLflow, register fpl.ml.xpts (manual)
 databricks bundle run fpl_optimise --params team_id=<id>   # transfers/chip/lineup for one team (manual)
 databricks bundle run fpl_agent_eval --params "team_id=<id>,models=a;b;c"   # agent golden-set eval (';' separates lists)
+databricks bundle run fpl_agent_app             # (re)deploy + start the Streamlit app; stop it in Compute > Apps when idle
 python -m unittest discover -s tests -v          # unit tests (pure Python, run locally)
 ```
 
@@ -129,11 +130,11 @@ Squad data: public `entry/{team_id}/event/{gw}/picks/` + `entry/{team_id}/transf
   (TC used GW3); recommended Wildcard (+23.2 xPts over GW12-16 vs best no-chip plan; bar 7.5). ~70 s per run.
 
 ## Agent progress
-- Plan (owner said "build agent" 2026-11-27): step 1 tools + loop (done), step 2 MLflow tracing + golden-set eval,
-  step 3 Streamlit Databricks App.
+- Plan (owner said "build agent" 2026-11-27): step 1 tools + loop (done), step 2 MLflow tracing + golden-set eval (done),
+  step 3 Streamlit Databricks App (done).
 - LLMs on this workspace (Foundation Model APIs, pay-per-token, no Claude): gpt-oss-120b/20b, llama-4-maverick,
   llama-3-3-70b, llama-3-1-8b, qwen35-122b, qwen3-next-80b, gemma-3-12b; all four tested can tool-call.
-  Default `databricks-gpt-oss-120b` (returns content as a list of reasoning/text blocks → `text_of`).
+  gpt-oss-120b (returns content as a list of reasoning/text blocks → `text_of`).
 - Step 1 (2026-11-27) done: `src/agent/fpl_data.py` (loads players/xpts/fixtures/gameweeks/30-day news once into
   pandas via warehouse or Spark; forgiving name match incl. "Bruno Fernandes" → B.Fernandes), `src/agent/tools.py`
   (get_my_squad, get_recommendation, run_optimizer with must_have/exclude/chip/free_transfers/horizon, get_player,
@@ -171,6 +172,15 @@ Squad data: public `entry/{team_id}/event/{gw}/picks/` + `entry/{team_id}/transf
   Bench Boost leaked into later questions) → moves are now reset per question.
 - Known slip to watch: Qwen derived "1 free transfer next week" itself (should be +1 rollover = 2); a future
   scorer/tool field could cover next week's FTs.
+- Step 3 (2026-12-05) done: Streamlit Databricks App `fpl-agent` (`resources/app.yml`, source = `src/` so it can
+  import agent/ + optimiser/; `src/app.yaml` start command + env, `src/requirements.txt`). View selector (not
+  st.tabs, which jump back on rerun): "This week's plan" = tools.get_recommendation() (live check, auto re-plan)
+  or Re-plan now; "Ask the agent" = chat with tool-call expander. Team id typed in the sidebar (?team= in the URL),
+  never in the repo; one FplTools per browser session keeps reported moves. Data cached 1 h (`Reload data`).
+  App service principal: CAN_USE warehouse + CAN_QUERY endpoint via bundle resources; UC read grants on
+  fpl.silver + fpl.gold from `scripts/grant_app_access.sql` (run once; bronze/private tips not granted).
+  App compute bills while running → stop when idle. Local run: streamlit with DATABRICKS_WAREHOUSE_ID +
+  DATABRICKS_CONFIG_PROFILE=DEFAULT. Platform "security scan failed" build log line is harmless.
 - Horizon fix: while a GW is being played gold.xpts still has rows for it → tools and plan_gameweek now use only
   gameweeks >= next GW that have predictions.
 - Lesson from first live test: when a tool returned only names, gpt-oss invented fixtures, xPts and positions.

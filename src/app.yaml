@@ -1,0 +1,13 @@
+# Databricks App start-up file. The app's source folder is src/ (so it can import src/agent and src/optimiser);
+# the Streamlit code itself is src/app/app.py. Values marked valueFrom come from the app's resources
+# declared in resources/app.yml (the warehouse and the model endpoint the app may use).
+command: ["streamlit", "run", "app/app.py"]
+env:
+  - name: DATABRICKS_WAREHOUSE_ID
+    valueFrom: sql-warehouse
+  - name: FPL_LLM_ENDPOINT
+    valueFrom: llm-endpoint
+  - name: FPL_CATALOG
+    value: fpl
+  - name: STREAMLIT_BROWSER_GATHER_USAGE_STATS
+    value: "false"

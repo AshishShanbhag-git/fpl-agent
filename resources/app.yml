@@ -1,0 +1,28 @@
+# The FPL Agent web app (Streamlit) as a Databricks App.
+# A Databricks App runs your web code on small serverless compute, behind workspace sign-in: only people
+# you share it with can open it. It acts as its own *service principal* (a robot user created with the app),
+# so it can only use what we hand it below, plus the table grants in scripts/grant_app_access.sql.
+# Compute is billed while the app is running: stop it when you're not using it (Compute > Apps > Stop).
+variables:
+  warehouse_id:
+    description: SQL warehouse the app uses to read the fpl tables
+    default: f3ca550bf3bcd5c5
+  agent_endpoint:
+    description: Model serving endpoint the agent calls (chosen by the golden-set evaluation)
+    default: databricks-qwen35-122b-a10b
+
+resources:
+  apps:
+    fpl_agent_app:
+      name: fpl-agent
+      description: Weekly FPL transfers, chip and lineup advice for your team, plus a chat agent
+      source_code_path: ../src
+      resources:
+        - name: sql-warehouse
+          sql_warehouse:
+            id: ${var.warehouse_id}
+            permission: CAN_USE
+        - name: llm-endpoint
+          serving_endpoint:
+            name: ${var.agent_endpoint}
+            permission: CAN_QUERY
