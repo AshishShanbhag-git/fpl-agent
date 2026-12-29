@@ -32,6 +32,9 @@ python -m unittest discover -s tests -v          # unit tests (pure Python, run 
   → `score_xpts` (skips when inputs unchanged; `force=true` to rescore).
 - `fpl-backfill-history`, `fpl-tips-backfill`: manual, each ends with the same `transform` pipeline task.
 - Only one pipeline update can run at a time: don't trigger jobs concurrently.
+- **Check freshness before advising** (max `scored_at` in gold.xpts, last GW in silver.player_gw_history): no scheduled
+  run happened 2026-12-11 → 12-29 although the schedule was UNPAUSED (app status: "stopped due to workspace or account
+  status", so probably a Free Edition workspace pause; unconfirmed). Running `fpl_ingest` by hand recovered GW15-17.
 
 ## Tables (catalog `fpl`)
 | Layer | Table | Grain / notes |
@@ -123,7 +126,9 @@ Squad data: public `entry/{team_id}/event/{gw}/picks/` + `entry/{team_id}/transf
 - Bench Boost week: all 15 score so the ILP is indifferent about starters → `best_xi()` re-picks the XI by
   xPts after solving (points unchanged; right XI if the user skips the chip).
 - Chips: re-solve with each chip in each horizon GW; play now if gain ≥ KEEP_VALUE (WC 12, FH 8, BB 10, TC 6)
-  × (1 − chips_left / weeks_left_in_half) and no later horizon GW is better. One chip max.
+  × `keep_scale()` and no later horizon GW is better. One chip max. keep_scale = (1 − chips_left / weeks_left)
+  × min(1, (weeks_left − 1) / horizon): since 2026-12-29 the bar also shrinks once the expiry is inside the horizon
+  (before, a Free Hit worth +3.1 at GW18 vs +0.7 at GW19 was "kept" against a bar of 4.0; now 0.8 → PLAY).
 - Availability: xPts × chance_of_playing (or status d=0.5, i/s=0) for GW1, half-way back in GW2, full from GW3;
   `u`/`n` stay 0. Live bootstrap-static is used for prices/status.
 - FT rules assumed from 2025-26 (bank ≤ 5, WC/FH keep FTs, no +1 that week); `free_transfers` param overrides.

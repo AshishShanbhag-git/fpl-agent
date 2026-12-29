@@ -198,6 +198,18 @@ def solve(players, squad, selling_price, bank, free_transfers, gws, chip=None, c
     return {"objective": pulp.value(m.objective), "chip": chip, "chip_gw": chip_gw, "gameweeks": plan}
 
 
+def keep_scale(n_chips, weeks_left, horizon):
+    """Share (0-1) of a chip's keep-value it must beat to be played now. Chips are use-it-or-lose-it.
+
+    1. Scarcity: the bar falls as chips left approach weeks left (0 when every remaining week needs a chip).
+    2. Expiry in sight: the keep-value stands for good weeks we can't see yet. Once the expiry is inside the
+       planning horizon there are none: later weeks are solved and compared directly, so only the chance that
+       forecasts change (injuries, form) is left, and it shrinks with the weeks remaining.
+    """
+    scarcity = max(0.0, 1 - n_chips / weeks_left)
+    return scarcity * min(1.0, (weeks_left - 1) / horizon)
+
+
 def plan_with_chips(players, squad, selling_price, bank, free_transfers, gws, chips_available, last_chip_gw,
                     keep_value=None, **kw):
     """Solve without chips, then with each available chip in each horizon week it could be played.
@@ -210,10 +222,8 @@ def plan_with_chips(players, squad, selling_price, bank, free_transfers, gws, ch
     keep_value = keep_value or KEEP_VALUE
     args = (players, squad, selling_price, bank, free_transfers, gws)
     base = solve(*args, **kw)
-    # Chips are use-it-or-lose-it: with 4 chips and 8 weeks left, waiting for "the perfect week" is a luxury.
-    # Scale the bar down as chips left approach weeks left (0 when every remaining week needs a chip).
     weeks_left = last_chip_gw - gws[0] + 1
-    scarcity = max(0.0, 1 - len(chips_available) / weeks_left)
+    scale = keep_scale(len(chips_available), weeks_left, len(gws))
     solved, evals = {}, []
     for chip in chips_available:
         for t in gws:
@@ -223,7 +233,7 @@ def plan_with_chips(players, squad, selling_price, bank, free_transfers, gws, ch
         if not gains:
             continue
         now, later = gains.get(gws[0]), max((g for t, g in gains.items() if t != gws[0]), default=None)
-        threshold = keep_value[chip] * scarcity
+        threshold = keep_value[chip] * scale
         evals.append({
             "chip": chip, "gain_now": now, "threshold": threshold,
             "best_later_gw": max((t for t in gains if t != gws[0]), key=gains.get, default=None),

@@ -1,6 +1,7 @@
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "optimiser"))
 import fpl_entry as E  # noqa: E402
@@ -201,6 +202,23 @@ class SolverTest(unittest.TestCase):
         self.assertIsNone(base["gameweeks"][0]["chip"])
         self.assertEqual(plan["gameweeks"][0]["chip"], "3xc")
 
+
+    def test_keep_scale_falls_towards_expiry(self):
+        self.assertAlmostEqual(S.keep_scale(2, 6, 5), 1 - 2 / 6)           # expiry beyond the horizon: scarcity only
+        self.assertEqual(S.keep_scale(1, 1, 5), 0)                         # last chance: no bar
+        bars = [S.keep_scale(1, w, 5) for w in range(1, 12)]
+        self.assertEqual(bars, sorted(bars))                               # never rises as the expiry nears
+        self.assertEqual(S.keep_scale(4, 3, 5), 0)                         # more chips than weeks
+
+    def test_expiring_chip_is_not_wasted(self):
+        # GW18, chip dies at GW19. Free Hit is worth much more now than next week, but less than the old bar (4.0).
+        gains = {None: 100.0, 18: 103.1, 19: 100.7}
+        with mock.patch.object(S, "solve", lambda *a, chip=None, chip_gw=None, **k: {"objective": gains[chip_gw]}):
+            _, evals, _ = S.plan_with_chips({}, [], {}, 0, 3, [18, 19, 20, 21, 22], ["freehit"], last_chip_gw=19)
+            self.assertTrue(evals[0]["chosen"])
+            gains.update({18: 100.7, 19: 103.1})                           # next week is better: still wait
+            _, evals, _ = S.plan_with_chips({}, [], {}, 0, 3, [18, 19, 20, 21, 22], ["freehit"], last_chip_gw=19)
+            self.assertFalse(evals[0]["chosen"])
 
     def test_must_have_and_exclude(self):
         free = S.solve(self.players, self.squad, self.sell, 100, 1, [1, 2], chip="wildcard", chip_gw=1)
