@@ -76,7 +76,9 @@ FEATURES_TABLE = f"{CATALOG}.gold.player_gw_features"
 df = spark.table(FEATURES_TABLE).where("NOT is_future").toPandas()
 
 NOT_FEATURES = {"season", "player_id", "player_code", "is_future", "position", "team_id", "feature_as_of_gw",
-                "target_points", "target_minutes", "dup_count"}
+                "target_points", "target_minutes", "dup_count",
+                # raw counts grow with the number of managers; replaced by the shares own_* / net_*
+                "selected", "last_net_transfers"}
 FEATURES = [c for c in df.columns if c not in NOT_FEATURES]
 for c in FEATURES + ["target_points"]:
     df[c] = pd.to_numeric(df[c], errors="coerce").astype("float64")   # DECIMAL/BIGINT -> float

@@ -105,6 +105,17 @@ Tip collection (Phase 1) keeps running on the 6-hourly schedule meanwhile, so ti
   Scoring also casts inputs to double. First run: 3,370 rows GW12-16; GW12 top: Virgil, Gabriel, Haaland ≈ 5.3.
 - Compute (system.billing.usage): fpl-ingest notebooks ≈ 0.08-0.09 DBU/day, pipeline ≈ 0.5 DBU/day
   (1.4 on build day); ad-hoc warehouse SQL was the biggest consumer (3.4 DBU on 2026-11-25).
+- **Model v3 (2027-01-01, champion)** after 4 below-average GWs (GW15-18). Diagnosis: predictions calibrated overall but
+  ~0.3-0.5 too high for players rated 3.5-4.5; top-15 by ownership beat our top-15 in each of GW15-18; no planning/ingest
+  for GW16-17; the GW18 Free Hit scored 46 vs ~67 for the no-chip plan (predicted edge was only +3.9: mostly variance).
+  New features in gold: `exp_gf/exp_ga/exp_cs` (team strength: 70% xG + 30% goals, half-life 10 matches, shrunk to 1.4,
+  x opponent x home) and crowd shares `own_last/net_last` (last GW) + `own_now/net_now` (target GW's deadline values;
+  future rows = latest snapshot). Raw `selected`/`last_net_transfers` are no longer model inputs.
+  Backtest (train on earlier seasons only; 2024-25, 2025-26, 2026-27): relevant RMSE 2.536/2.678/2.651 ->
+  2.512/2.659/2.636; budget-XI points +3.9 +- 1.4 per GW, but only +1.6 +- 1.3 among players who did play (live
+  planner already knows injuries) -> expect roughly +1-2 pts/GW, not proven. Registered valid RMSE 2.6716 -> 2.650.
+  Tried, no gain: 10-GW/EWMA player form. Crowd features change every snapshot, so `score_xpts` now really rescores
+  every 6 h instead of skipping. Known overlap: doubtful players are marked down by the crowd and by availability.
 - xPts model is complete. Next: the optimiser (needs owner's FPL team ID), then agent/app, then Tipster Phases 2-4.
 
 ## Optimiser requirements (owner, 2026-11-26)
